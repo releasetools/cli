@@ -123,6 +123,14 @@ rt release::prechecks "$(uv version --short)" \
   --check-registry-url "https://pypi.org/pypi/my-package/1.2.3/json"
 ```
 
+In a repository that releases several projects, `--tag-prefix` names the project's tags. The
+tag and the ordering are then checked against that project's releases alone:
+
+```shell
+# Checks that app/v1.2.3 is free and comes after the newest app/v* release.
+rt release::prechecks 1.2.3 --branch main --tag-prefix app/
+```
+
 The registry must answer 404. PyPI, the npm registry and crates.io all do for a version
 they do not carry, and any other answer is a refusal rather than a guess.
 
