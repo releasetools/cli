@@ -11,6 +11,7 @@ test:
 	@shellcheck scripts/*.sh
 	@bash -c "source dist/releasetools.bash && version && base::check_deps"
 	@shellcheck dist/*.sh dist/*.bash
+	@scripts/test-prechecks.sh
 
 .PHONY: clean
 clean:
