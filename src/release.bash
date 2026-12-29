@@ -128,8 +128,10 @@ function release::_compare_prerelease() {
 # Prints the newest release version the remote carries, without its 'v', ordered by
 # release::_is_after rather than by git's version sort, which puts 'rc10' after 'rc2' where
 # semver puts it before. Fails when the remote carries no release tag.
+#
+# Reads the tags '<prefix>v<version>', and takes the prefix as its argument, empty for none.
 function release::_newest_release() {
-    local remote tag version newest
+    local prefix="${1-}" remote tag version newest
 
     if ! remote="$(git::remote)"; then
         return 1
@@ -137,14 +139,14 @@ function release::_newest_release() {
 
     newest=""
     while read -r _ tag; do
-        version="${tag#refs/tags/v}"
+        version="${tag#"refs/tags/${prefix}v"}"
         if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
             continue
         fi
         if [ -z "$newest" ] || release::_is_after "$version" "$newest"; then
             newest="$version"
         fi
-    done < <(git ls-remote --refs --tags "$remote" 'v*.*.*')
+    done < <(git ls-remote --refs --tags "$remote" "refs/tags/${prefix}v*.*.*")
 
     [ -n "$newest" ] && echo "$newest"
 }
@@ -162,7 +164,7 @@ function release::_newest_release() {
 #
 #   1. the version is x.y.z, or x.y.z-<prerelease>
 #   2. the working tree is clean
-#   3. the tag is free on the remote
+#   3. the tag, v<version> after the prefix when --tag-prefix is given, is free on the remote
 #   4. the version is after the newest release tag the remote carries, and after a
 #      prerelease of x.y.z, it is a later prerelease of x.y.z or x.y.z itself
 #   5. HEAD is on the branch, when --branch is given
@@ -172,12 +174,17 @@ function release::_newest_release() {
 # disagree only when a bump has been merged and not yet tagged, which is the normal state
 # in a flow where the tag follows the merge, and there the tags are the ones that are right.
 #
-# Usage: release::prechecks <version> [--branch <name>] [--check-registry-url <url>]
+# --tag-prefix is for a repository that releases several projects, each with its own tags.
+# With 'app/', steps 3 and 4 read app/v1.2.3 and the other app/v* tags, and no others.
+#
+# Usage: release::prechecks <version> [--branch <name>] [--tag-prefix <prefix>]
+#                           [--check-registry-url <url>]
 function release::prechecks() {
-    local version branch registry_url latest code status
+    local version branch prefix tag registry_url latest code status
 
     version=""
     branch=""
+    prefix=""
     registry_url=""
     while [[ "$#" -gt 0 ]]; do
         case "$1" in
@@ -189,6 +196,15 @@ function release::prechecks() {
                 return 1
             fi
             branch="$2"
+            shift 2
+            ;;
+        --tag-prefix)
+            # Checked before shifting, for the reason --branch gives.
+            if [ "$#" -lt 2 ]; then
+                echo "ERROR: --tag-prefix needs a value" >&2
+                return 1
+            fi
+            prefix="$2"
             shift 2
             ;;
         --check-registry-url)
@@ -217,7 +233,7 @@ function release::prechecks() {
     done
 
     if [ -z "$version" ]; then
-        echo "ERROR: usage: release::prechecks <version> [--branch <name>] [--check-registry-url <url>]" >&2
+        echo "ERROR: usage: release::prechecks <version> [--branch <name>] [--tag-prefix <prefix>] [--check-registry-url <url>]" >&2
         return 1
     fi
     version="${version#v}"
@@ -226,6 +242,14 @@ function release::prechecks() {
     #    would merge and then publish nothing at all.
     if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
         echo "ERROR: '$version' is not x.y.z or x.y.z-<prerelease>" >&2
+        return 1
+    fi
+
+    # git refuses '*', '?' and '[' in a tag name, so a prefix that passes here cannot act as
+    # a pattern in the questions to the remote below.
+    tag="${prefix}v$version"
+    if ! git check-ref-format "refs/tags/$tag"; then
+        echo "ERROR: '$tag' is not a valid tag name" >&2
         return 1
     fi
 
@@ -238,14 +262,14 @@ function release::prechecks() {
     fi
 
     # 3. The tag has to be free, asked of the remote.
-    if ! git::assert_tag_free "v$version"; then
+    if ! git::assert_tag_free "$tag"; then
         return 1
     fi
 
     # 4. Forward only, against the newest release tag the remote carries. A repository that
     #    has never released has none, which is read as 0.0.0.
     status=0
-    latest="$(release::_newest_release 2>/dev/null)" || status=$?
+    latest="$(release::_newest_release "$prefix" 2>/dev/null)" || status=$?
     if [ "$status" -ne 0 ] || [ -z "$latest" ]; then
         # release::_newest_release fails both when the remote carries no release tag and when it
         # could not be asked, without saying which. Step 3 asked that same remote a moment
@@ -309,5 +333,5 @@ function release::prechecks() {
         esac
     fi
 
-    echo "$latest -> $version, and v$version is free." >&2
+    echo "$latest -> $version, and $tag is free." >&2
 }

@@ -12,6 +12,13 @@ to build.
 release body, and refuses a tag whose version has no section. `/release-notes:prepare <version>`
 writes one; the plugin is declared in `.claude/settings.json`.
 
+## 0.5.0 - 2026-12-29
+
+### Added
+
+- `release::prechecks` takes `--tag-prefix <prefix>`, for a repository that releases several projects with tags such as `app/v1.2.3`. It checks that this tag is free and that the version comes after the newest release of that project alone.
+- `release::prechecks` accepts a pre-release version such as `1.0.0-rc2`, and after a pre-release accepts only a later pre-release of the same version or that version itself.
+
 ## 0.4.5 - 2026-11-03
 
 - No changes to the commands or the GitHub Action since 0.4.4.
